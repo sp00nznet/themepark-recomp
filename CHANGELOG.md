@@ -133,7 +133,7 @@ First release without the alpha tag.
 ### Added
 - F10, *Language*: the game's five languages (English, Deutsch, Italiano,
   Español, Français), from the next start; `[game] lang=`. Every CD pressing
-  checked on archive.org has the same MAIN.EXE and data as the supported
+  checked has the same MAIN.EXE and data as the supported
   1994 CD (README: which copies work).
 - F10, *Sound effects* (#41): sales, booing, being sick, thugs' motorbikes,
   crying, cheering, laughing, screams, toilets, thunder and buttons, each on

@@ -118,7 +118,7 @@ release or EA's CD-ROM Classics reissue; mount an ISO by double-clicking it).
 The CD's MAIN.EXE is GOG's except for two small mouse fixes GOG made, which
 `run_lift.py` applies, so both build the same program.
 
-Which copies work (checked against the discs on archive.org):
+Which copies work (checked against the discs):
 
 | Copy | Works | Notes |
 |---|---|---|
