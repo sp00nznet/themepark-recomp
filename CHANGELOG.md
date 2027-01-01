@@ -19,6 +19,9 @@ versions follow [SemVer](https://semver.org/).
   `--present-test` draws offscreen, so it runs over SSH too. The display
   settings come first in the F10 menu, Mute among them.
 
+### Fixed
+- `build.cmd`, which Setup runs, takes a pcrecomp path with a space in it.
+
 ## [0.7.1] - 2026-11-12
 
 ### Added
