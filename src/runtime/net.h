@@ -34,3 +34,8 @@ void net_rules_grant(int to, int amount);
 void net_rules_share(int to, int on);
 int  net_last_hosted(void);      /* the size of the last game this machine hosted, or 0 */
 extern int net_host_players;     /* nonzero on the host */
+
+/* Hand off sockets already connected by the in-game multiplayer lobby (lobby.c). */
+void net_adopt_lobby(int me, int n, uint32_t gid, uint32_t rules,
+                     intptr_t listen_sock, const intptr_t links[4],
+                     const char names[4][16]);

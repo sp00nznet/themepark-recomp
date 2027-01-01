@@ -31,6 +31,7 @@
 #include "audio.h"
 #include "net.h"
 #include "rules.h"
+#include "lobby.h"
 
 extern double game_fps;          /* game.c: the speed control */
 extern volatile int state_request;              /* game.c: save states */
@@ -51,7 +52,13 @@ static int fw = 320, fh = 200;
 static int tp_frame(present_frame* f) {
     int w, h;
     if (!frame && !(frame = calloc(1920 * 1080, 4))) return 0;
-    if (dos32_frame(frame, 1920, 1080, &w, &h)) { fw = w; fh = h; lights_apply(frame, w, h); }
+    if (lobby_active()) {
+        lobby_draw(frame, &fw, &fh);
+    } else if (dos32_frame(frame, 1920, 1080, &w, &h)) {
+        fw = w; fh = h;
+        lights_apply(frame, w, h);
+        lobby_overlay_main_menu(frame, w, h);
+    }
     int tall = (fw == 320 && fh == 200) || (fw == 640 && fh == 400);   /* 4:3 monitors, tall pixels */
     memset(f, 0, sizeof *f);
     f->px = frame; f->w = fw; f->h = fh; f->bpp = 32;
@@ -90,10 +97,19 @@ static void tp_key(int sc, int down) {
         if (down) speed_step(sc == 0xE049);
         return;
     }
+    if (lobby_key(sc, down)) return;
     dos32_key(sc, down);
 }
 
-static void tp_tick(void) { pad_poll(fw, fh, speed_step); }
+static void tp_mouse_move(double dx, double dy, int buttons) {
+    if (lobby_mouse_move(dx, dy, buttons)) return;
+    dos32_mouse_move(dx, dy, buttons);
+}
+
+static void tp_tick(void) {
+    lobby_tick();
+    if (!lobby_active()) pad_poll(fw, fh, speed_step);
+}
 
 static const char* tp_note(void) { return GetTickCount() < state_note_until ? state_note : NULL; }
 
@@ -278,7 +294,7 @@ static void relaunch(const char* args) {
 }
 
 enum { ID_SPEED = 200, ID_HIRES = 303, ID_SIZE = 400, ID_SAVE = 500, ID_LOAD = 600, ID_NET = 700,
-       ID_NET_JOIN = 710, ID_NET_RESUME, ID_NET_P = 720, ID_MUSIC = 800, ID_RES = 900, ID_RULES = 1000,
+       ID_NET_LOBBY = 709, ID_NET_JOIN = 710, ID_NET_RESUME, ID_NET_P = 720, ID_MUSIC = 800, ID_RES = 900, ID_RULES = 1000,
        ID_LANG = 1100, ID_FX = 1200 };   /* ID_NET + players: host */
 static const int give_amounts[4] = { 1000, 5000, 10000, 50000 }, grant_amounts[3] = { 1000, 10000, 50000 };
 static const char* const langs[5] = { "English", "Deutsch", "Italiano", "Espa\xF1ol", "Fran\xE7" "ais" };
@@ -290,6 +306,8 @@ static HMENU network_menu(void) {
     HMENU nm = CreatePopupMenu();
     char t[96];
     if (!net_n) {
+        AppendMenuA(nm, MF_STRING, ID_NET_LOBBY, "Multiplayer lobby...\tF7");
+        AppendMenuA(nm, MF_SEPARATOR, 0, NULL);
         for (int k = 2; k <= 4; k++) {
             snprintf(t, sizeof t, "Host a game for %d players", k);
             AppendMenuA(nm, MF_STRING, ID_NET + k, t);
@@ -329,6 +347,7 @@ static HMENU network_menu(void) {
 
 static void network_command(int cmd) {
     char args[320], addr[256];
+    if (cmd == ID_NET_LOBBY) { lobby_open(); return; }
     if (cmd > ID_NET && cmd <= ID_NET + 4) { snprintf(args, sizeof args, "--host %d", cmd - ID_NET); relaunch(args); }
     else if (cmd == ID_NET_JOIN) {
         present_ini_get("net", "join", "127.0.0.1", addr, sizeof addr);
@@ -478,15 +497,16 @@ static void network_menu(void) {
     if (!net_n) {
         present_ini_get("net", "join", "127.0.0.1", addr, sizeof addr);
         int had = net_last_hosted();
-        snprintf(text, sizeof text, "A network game for 2 to 4 players. One hosts (TCP port 7790), the others join.\n\n"
-                 "Join connects to %s: change it with [net] join= in themepark.ini.", addr);
+        snprintf(text, sizeof text, "A network game for 2 to 4 players. Open the in-game lobby (F7) to host or join without restarting.\n\n"
+                 "Join connects to %s: change it in the lobby or with [net] join= in themepark.ini.", addr);
         snprintf(last, sizeof last, "Resume my %d-player game", had);
-        const char* l[] = { "Host 2", "Host 3", "Host 4", "Join", last, "Cancel" };
-        int c = present_ask(text, l, had ? 6 : 5);
-        if (!had && c == 4) c = -1;
-        if (c >= 0 && c < 3) { snprintf(hosts[c], sizeof hosts[c], "%d", c + 2); relaunch("--host", hosts[c], NULL); }
-        else if (c == 3) relaunch("--join", addr, NULL);
-        else if (c == 4) { snprintf(hosts[0], sizeof hosts[0], "%d", had); relaunch("--host", hosts[0], "--resume"); }
+        const char* l[] = { "Multiplayer lobby (F7)", "Host 2", "Host 3", "Host 4", "Join", last, "Cancel" };
+        int c = present_ask(text, l, had ? 7 : 6);
+        if (!had && c == 5) c = -1;
+        if (c == 0) { lobby_open(); return; }
+        else if (c >= 1 && c <= 3) { snprintf(hosts[c - 1], sizeof hosts[c - 1], "%d", c + 1); relaunch("--host", hosts[c - 1], NULL); }
+        else if (c == 4) relaunch("--join", addr, NULL);
+        else if (c == 5) { snprintf(hosts[0], sizeof hosts[0], "%d", had); relaunch("--host", hosts[0], "--resume"); }
         return;
     }
     static char names[4][16];
@@ -640,7 +660,7 @@ present_hooks present_title = {
     .start = tp_start,
     .frame = tp_frame,
     .key = tp_key,
-    .mouse_move = dos32_mouse_move,
+    .mouse_move = tp_mouse_move,
     .tick = tp_tick,
     .menu = tp_menu,
     .command = tp_command,

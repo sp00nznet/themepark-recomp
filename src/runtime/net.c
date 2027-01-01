@@ -459,13 +459,79 @@ static DWORD WINAPI reconnect(LPVOID arg) {    /* others: the host went away */
     }
 }
 
+static int lk_ready;
+static int lobby_adopted;
+
+static void ensure_lk(void) {
+    if (!lk_ready) { InitializeCriticalSection(&lk); lk_ready = 1; }
+}
+
+/* Adopt sockets already connected by the in-game multiplayer lobby (lobby.c)
+ * so net_start() skips connect_all() and launches straight into the game. */
+void net_adopt_lobby(int me, int n, uint32_t gid, uint32_t rules,
+                     intptr_t listen_sock, const intptr_t links[4],
+                     const char names[4][16]) {
+#ifdef _WIN32
+    WSADATA w;
+    WSAStartup(MAKEWORD(2, 2), &w);
+#endif
+    ensure_lk();
+    { const char* e = getenv("TP_NET_CP"); if (e && atoi(e) > 0) checkpoint_every = atoi(e); }
+
+    EnterCriticalSection(&lk);
+    net_me = me;
+    net_n = n;
+    game_id = gid;
+    epoch = 0;
+    tp_rules = rules;
+    net_host_players = (me == 0) ? n : 0;
+    net_resume = 0;
+    resync = 0;
+    rollback_to = 0xFFFFFFFFu;
+    frame = 0;
+    solo = 0;
+    listener = (SOCKET)listen_sock;
+    for (int i = 0; i < 4; i++) {
+        link_[i] = (SOCKET)links[i];
+        up[i] = 0;
+        down_seen[i] = 0;
+        left_[i] = 0;
+        left_why[i] = 0;
+        nsaved[i] = 0;
+        listed[i] = 1;
+        in[i].r = in[i].w = 0;
+        memcpy(names_[i], names[i], 15);
+        names_[i][15] = 0;
+    }
+    if (me == 0) {
+        up[0] = 1;
+        for (int i = 1; i < n; i++) {
+            up[i] = 1;
+            CloseHandle(CreateThread(NULL, 0, reader, (LPVOID)(intptr_t)i, 0, NULL));
+        }
+        if (listener != INVALID_SOCKET)
+            CloseHandle(CreateThread(NULL, 0, acceptor, NULL, 0, NULL));
+    } else {
+        up[0] = 1;
+        CloseHandle(CreateThread(NULL, 0, reader, (LPVOID)(intptr_t)0, 0, NULL));
+    }
+    lobby_adopted = 1;
+    LeaveCriticalSection(&lk);
+
+    save_last();
+    snprintf(state_note, sizeof state_note, "Multiplayer: Player %d of %d — starting game...", net_me + 1, net_n);
+    state_note_until = GetTickCount() + 15000;
+    fprintf(stderr, "themepark: network: lobby launch as player %d of %d (rules %#x)\n",
+            net_me + 1, net_n, tp_rules);
+}
+
 /* Make the links. The host waits for every player, then tells each its number. */
 static void connect_all(void) {
 #ifdef _WIN32
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
 #endif
-    InitializeCriticalSection(&lk);
+    ensure_lk();
     { const char* e = getenv("TP_NET_CP"); if (e && atoi(e) > 0) checkpoint_every = atoi(e); }
     if (net_host_players) {
         net_n = net_host_players; net_me = 0;
@@ -549,12 +615,15 @@ static void connect_all(void) {
 
 /* ---- the overrides ---------------------------------------------------------- */
 
-int net_enabled(void) { return net_host_players || net_join[0]; }
+int net_enabled(void) { return lobby_adopted || net_host_players || net_join[0]; }
 
 /* 0x4393BE: called by the command line's -m. */
 void net_start(void (*lifted)(void)) {
     if (!net_enabled()) { fprintf(stderr, "themepark: -m needs --host N or --join ADDR\n"); ret(0xFFFFFFFFu); return; }
-    connect_all();
+    int adopted = lobby_adopted;
+    if (lobby_adopted) lobby_adopted = 0;
+    else connect_all();
+    fprintf(stderr, "themepark: network: net_start (adopted=%d, player %d of %d)\n", adopted, net_me + 1, net_n);
     M8(PLAYERS) = (uint8_t)net_n;   /* a joining machine learns the count from the host */
     lifted();                       /* the game's set-up: its session blocks and buffers */
 }
@@ -564,6 +633,7 @@ void net_present(void (*lifted)(void)) { (void)lifted; ret(0); }
 /* 0x439414(players): the sessions are the links already made. */
 void net_connect(void (*lifted)(void)) {
     (void)lifted;
+    fprintf(stderr, "themepark: network: net_connect (player %d of %d)\n", net_me + 1, net_n);
     M16(NET_N) = (uint16_t)net_n;
     M16(NET_ME) = (uint16_t)net_me;
     M8(NET_DONE) = 1;

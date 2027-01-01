@@ -54,6 +54,7 @@ set(HOST
   src/runtime/music.c
   src/runtime/net.c
   src/runtime/net_rules.c
+  src/runtime/lobby.c
   src/runtime/rules.c
   src/runtime/pad.c)
 
@@ -71,7 +72,7 @@ elseif(NINTENDO_3DS)
   # The 3DS (devkitARM's 3DS.cmake): libctru straight, no SDL (present_3ds.c,
   # audio.c's ndsp). 24 MB of guest memory; the game folder is read from
   # the SD card, beside the .3dsx (sdmc:/3ds/themepark/game).
-  list(REMOVE_ITEM HOST src/runtime/pad.c)
+  list(REMOVE_ITEM HOST src/runtime/pad.c src/runtime/lobby.c)
   add_executable(themepark ${GEN} src/recomp/gen/image_data.c ${HOST}
     src/runtime/present_3ds.c src/runtime/compat.c)
   set_source_files_properties(${GEN} src/recomp/gen/image_data.c PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing;-fwrapv;-O1;-foptimize-sibling-calls")

@@ -8,11 +8,30 @@ recomp now carries it over TCP, so it runs on a LAN or the internet (issue #2).
 ## Playing
 
 Up to **4 players**. One hosts and the others join; the host needs its port
-(TCP 7790 by default) reachable from the others. From the settings menu (F10,
-or a right-click on the bars), *Network game*: *Host a game for N players*,
-*Join a game...* (it asks for the host's address and remembers it) or *Resume
-the game I hosted*. Each starts the program again for the network game. Or
-from the command line:
+(TCP 7790 by default) reachable from the others.
+
+### Multiplayer menu and lobby
+
+From the main menu, click **F7 MULTIPLAYER** (or press **F7** anytime outside a
+network game, or pick *Multiplayer lobby...* from the F10 settings menu, or
+start with `--lobby`):
+
+- **F1 Host new game** opens a 4-player lobby on TCP port 7790 (or the port you
+  enter). Players appear in slots P1–P4 as they join; once 2 to 4 players are
+  in the lobby, the host clicks **Start game** (or presses Enter) to launch
+  everyone together in the same window.
+- **F2 Join game** automatically discovers open lobbies on your LAN (UDP port
+  7791) so you can click a host to join without typing an IP, or enter a host's
+  address manually (`IP` or `IP:PORT`, remembered in `themepark.ini`), and
+  launches automatically when the host starts.
+- **F3 Resume hosted game** resumes the last game this machine hosted after a
+  crash.
+
+### Settings menu and command line
+
+From the settings menu (F10, or a right-click on the bars), *Network game* also
+offers *Host a game for N players*, *Join a game...* and *Resume the game I
+hosted*, or you can start directly from the command line:
 
 ```
 themepark.exe --host 2                 player 1 of 2: waits for one more player

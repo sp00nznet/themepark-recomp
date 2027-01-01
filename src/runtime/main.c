@@ -27,6 +27,9 @@
 #include "audio.h"
 #include "music.h"
 #include "rules.h"
+#ifndef __3DS__
+#include "lobby.h"
+#endif
 
 extern const uint32_t recomp_image_base, recomp_image_size, recomp_image_stack, recomp_entry_va;
 extern const uint8_t recomp_image[];
@@ -238,8 +241,28 @@ static void start_record(void) {
     if (!rec) fprintf(stderr, "themepark: cannot start ffmpeg\n");
 }
 
+static char game_args[256];       /* cfg.args storage so lobby launches can append -mN */
+
 static DWORD WINAPI game_thread(LPVOID p) {
     (void)p;
+#ifndef __3DS__
+    /* --lobby: open the in-window multiplayer lobby before booting MAIN.EXE. */
+    if (!headless && lobby_start_on_boot) {
+        lobby_open();
+        while (lobby_active() && !lobby_launch_players && !dos32_quit) Sleep(20);
+        if (dos32_quit && !lobby_launch_players) { present_close(); return 0; }
+        if (lobby_launch_players) {
+            int n = lobby_launch_players;
+            lobby_launch_players = 0;
+            dos32_quit = 0;
+            if (!strstr(game_args, "-m")) {
+                size_t l = strlen(game_args);
+                snprintf(game_args + l, sizeof game_args - l, " -m%d", n);
+            }
+            play_intro = 0;
+        }
+    }
+#endif
 #ifdef HAVE_INTRO
     /* The opening film, as GOG's THEME.BAT runs it before the game: INTRO.EXE
      * on the same machine, then MAIN.EXE on a fresh one. Esc or Space skips
@@ -261,11 +284,39 @@ static DWORD WINAPI game_thread(LPVOID p) {
         dos32_run(&ic);
         sound_reset();   /* skipped mid-song: nothing of the film plays on */
         sound_variant_va = variant; sound_noop_fn = noop;
-        if (dos32_quit) { if (!headless) present_close(); return 0; }
+        if (dos32_quit
+#ifndef __3DS__
+            && !lobby_launch_players
+#endif
+        ) { if (!headless) present_close(); return 0; }
         game_frame0 = frame_no;
     }
 #endif
-    exit_code = dos32_run(&cfg);
+    for (;;) {
+#ifndef __3DS__
+        if (lobby_launch_players) {
+            int n = lobby_launch_players;
+            lobby_launch_players = 0;
+            dos32_quit = 0;
+            sound_reset();
+            if (!strstr(game_args, "-m")) {
+                size_t l = strlen(game_args);
+                snprintf(game_args + l, sizeof game_args - l, " -m%d", n);
+            }
+            game_frame0 = frame_no;
+        }
+#endif
+        exit_code = dos32_run(&cfg);
+#ifndef __3DS__
+        /* In-window lobby launch: loop straight into MAIN.EXE with -m<N> on a
+         * fresh dos32 machine without restarting the executable. */
+        if (lobby_launch_players) {
+            sound_reset();
+            continue;
+        }
+#endif
+        break;
+    }
     if (!headless) present_close();
     return 0;
 }
@@ -371,6 +422,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--join") && i + 1 < argc) snprintf(net_join, sizeof net_join, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--port") && i + 1 < argc) net_port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--resume")) net_resume = 1;
+#ifndef __3DS__
+        else if (!strcmp(argv[i], "--lobby")) lobby_start_on_boot = 1;
+#endif
         else if (!strcmp(argv[i], "--give") && i + 1 < argc) add_event('G', argv[++i]);    /* T:PLAYER:AMOUNT */
         else if (!strcmp(argv[i], "--grant") && i + 1 < argc) add_event('H', argv[++i]);   /* T:PLAYER:AMOUNT, the host */
         else if (!strcmp(argv[i], "--share") && i + 1 < argc) add_event('R', argv[++i]);   /* T:PLAYER */
@@ -429,9 +483,10 @@ int main(int argc, char** argv) {
         music_set_dirs(packs, data);
         music_set_pack(music_name);
     }
+    snprintf(game_args, sizeof game_args, "%s", args);
     cfg.cwd = "\\GAME";
     cfg.progname = "C:\\GAME\\MAIN.EXE";
-    cfg.args = args;
+    cfg.args = game_args;
     cfg.image = recomp_image;
     cfg.image_base = recomp_image_base;
     cfg.image_size = recomp_image_size;
@@ -466,6 +521,10 @@ int main(int argc, char** argv) {
     }
     else {
         present_run();          /* returns when the window closes */
+#ifndef __3DS__
+        lobby_launch_players = 0;
+        lobby_close();
+#endif
         net_bye();              /* a network game: the others play on without this player */
         dos32_quit = 1;
         WaitForSingleObject(t, 5000);

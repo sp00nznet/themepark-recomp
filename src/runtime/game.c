@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include "dos32.h"
 #include "rules.h"
+#include "lobby.h"
 
 double game_fps = 25.0;   /* about what a fast 486 managed; main.c --fps */
 
@@ -68,8 +69,10 @@ static void pace_hold(double period) {
     next_s += period;
 }
 
-/* Hold the caller until the next frame is due. */
+/* Hold the caller until the next frame is due (pausing while the multiplayer
+ * lobby is open so the attract-mode demo never starts in the background). */
 static void pace_wait(void) {
+    while (lobby_active() && !dos32_quit) dos32_idle(0.02);
     if (game_fps > 0) pace_hold(1.0 / game_fps);   /* --fps 0: flat out, as on DOS */
 }
 
